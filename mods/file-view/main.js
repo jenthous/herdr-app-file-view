@@ -47,7 +47,8 @@ export default class FileView extends View {
     if (!p.path) { this.error = T().noPath; return; }
     cx.spawn(async (cx) => {
       try {
-        const text = await readTextFile(p.path, { on: p.on ?? null });
+        // The link handler sends small files with the click; bigger ones are read here.
+        const text = typeof p.text === "string" ? p.text : await readTextFile(p.path, { on: p.on ?? null });
         if (this.key !== key) return;
         if (text === null) { this.error = T().missing; return; }
         if (text.includes("\0")) { this.error = T().binary; return; }

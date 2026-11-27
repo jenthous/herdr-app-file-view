@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.1
+
+- **Opens faster on other computers:** a click now makes one trip to the terminal's machine instead of up to five: one script there expands `~`, finds the file (or the closest match, or the same folder below the terminal's), tells a folder apart, and sends a file of up to 256 KB along with the answer, so the viewer shows it without reading again.
+
 ## v0.1.0
 
 - **⌘-click a path to read it:** a viewer window with syntax colors, rendered Markdown (Source / Preview), and the clicked `:line` selected.
