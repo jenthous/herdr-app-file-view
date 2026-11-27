@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "title": "File View",
+  "version": "0.1.0",
+  "overlay": { "kind": "window", "key": "file-view", "width": 0.62, "height": 0.82 },
+  "link_handlers": [{ "kind": "file", "pattern": "." }]
+}
