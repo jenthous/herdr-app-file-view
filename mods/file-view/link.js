@@ -3,7 +3,9 @@
 // the usual opener; folders go to the next handler.
 import { exec, openOverlay } from "herdr";
 
-const NATIVE = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?|ico|pdf|mp4|mov|m4v|webm|mp3|wav|m4a|zip|gz|dmg|app)$/i;
+// Shown by the system opener on this computer (pictures are shown in the viewer).
+const NATIVE = /\.(heic|pdf|mp4|mov|m4v|webm|mp3|wav|m4a|zip|gz|dmg|app)$/i;
+const PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?)$/i;
 
 function strip(raw) {
   let s = raw.trim().replace(/^file:\/\/(localhost)?/, "");
@@ -48,12 +50,12 @@ function pick(name, entries) {
 }
 
 async function lookup(path, rel, cwd, on) {
-  const r = await exec("sh", ["-c", LOOKUP, "sh", path, rel ?? "", cwd ?? "", String(TEXT_MAX)], { on, timeout: 10000 }).catch(() => null);
+  const r = await exec("sh", ["-c", LOOKUP, "sh", path, rel ?? "", cwd ?? "", PICTURE.test(path) ? "-1" : String(TEXT_MAX)], { on, timeout: 10000 }).catch(() => null);
   const out = r?.stdout ?? "";
   if (out.startsWith("D\n")) return { dir: true };
   if (out.startsWith("F\t")) {
     const nl = out.indexOf("\n"), [, found, size] = out.slice(0, nl).split("\t");
-    return { path: found, text: Number(size) <= TEXT_MAX ? out.slice(nl + 1) : null };
+    return { path: found, text: Number(size) <= TEXT_MAX && !PICTURE.test(found) ? out.slice(nl + 1) : null };
   }
   const name = path.slice(path.lastIndexOf("/") + 1);
   let dir = null, entries = [];

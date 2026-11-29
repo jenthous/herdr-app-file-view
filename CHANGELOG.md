@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.2
+
+- **Pictures in the viewer:** ⌘-click a png, jpg, gif, webp, bmp, svg, ico or tiff path and the viewer shows it, from any machine (copied byte for byte through `hc`). It fits the window's width (never enlarged; tall captures scroll), with its size in the header and **Actual size** / **Fit**. **Default app** opens the copy. Pictures on this computer now open here too; PDFs, media and HEIC still go to the system opener.
+
 ## v0.1.1
 
 - **Opens faster on other computers:** a click now makes one trip to the terminal's machine instead of up to five: one script there expands `~`, finds the file (or the closest match, or the same folder below the terminal's), tells a folder apart, and sends a file of up to 256 KB along with the answer, so the viewer shows it without reading again.

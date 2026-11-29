@@ -2,3 +2,4 @@ mods/file-view/config.json
 mods/file-view/gpui-kit.d.ts
 mods/file-view/jsconfig.json
 .DS_Store
+mods/file-view/.cache/

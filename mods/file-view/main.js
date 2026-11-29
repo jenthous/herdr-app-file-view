@@ -1,19 +1,25 @@
 // A viewer window for a file Cmd-clicked in a terminal: syntax-highlighted
 // source (Markdown also rendered), on this computer or the terminal's machine.
 // Props: { path, on, line, overlay }.
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, TextView } from "gpui-base";
-import { exec, readTextFile, writeTextFile, theme, settings, props, closeOverlay, notify, checking } from "herdr";
+import { exec, readTextFile, writeTextFile, theme, settings, props, closeOverlay, notify, checking, appHome } from "herdr";
 
 const LANG = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", cjs: "js", toml: "yaml", yml: "yaml", jsonc: "json", svelte: "html", vue: "html", htm: "html", kt: "java", kts: "java", sh: "bash", zsh: "bash", py: "python", rs: "rust", rb: "ruby", md: "markdown", mdx: "markdown" };
 const MAX = 400000;
+const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg|ico|tiff?)$/i;
+// Pictures are shown from a copy in the mod's folder (the image loader reads
+// from the app's folder); hidden, so changes in it don't reload the mod.
+const CACHE = "mods/file-view/.cache";
 
 const STR = {
   en: { noPath: "No file path", missing: "No such file", binary: "Binary file · no preview", cut: "cut short", unreadable: "Can't read it (too big or not text)",
     loading: "Loading…", source: "Source", preview: "Preview", app: "Default app", appCopy: "Default app (copy)",
+    fit: "Fit", actual: "Actual size",
     zedFail: "Couldn't open it in Zed", openFail: "Couldn't open it in the default app", notRead: "The file isn't read yet" },
   ko: { noPath: "파일 경로가 없습니다", missing: "파일이 없습니다", binary: "바이너리 파일이라 미리볼 수 없습니다", cut: "잘림", unreadable: "읽을 수 없습니다 (너무 크거나 텍스트가 아님)",
     loading: "불러오는 중…", source: "원문", preview: "미리보기", app: "기본 앱", appCopy: "기본 앱 (사본)",
+    fit: "맞춤", actual: "원래 크기",
     zedFail: "Zed로 열지 못했습니다", openFail: "기본 앱으로 열지 못했습니다", notRead: "파일을 아직 못 읽었습니다" },
 };
 let lang = "en";
@@ -42,9 +48,10 @@ export default class FileView extends View {
     const key = `${p.on ?? ""}:${p.path}:${p.line ?? ""}`;
     if (key === this.key) return;
     this.key = key;
-    this.code?.release(); this.code = null; this.text = null; this.error = null;
+    this.code?.release(); this.code = null; this.text = null; this.error = null; this.img = null;
     this.rendered = ext(p.path ?? "") in { md: 1, mdx: 1, markdown: 1 };
     if (!p.path) { this.error = T().noPath; return; }
+    if (IMAGE.test(p.path)) { this.loadImage(p, key, cx); return; }
     cx.spawn(async (cx) => {
       try {
         // The link handler sends small files with the click; bigger ones are read here.
@@ -68,6 +75,37 @@ export default class FileView extends View {
         if (this.key === key) this.error = `${T().unreadable}: ${String(err?.message ?? err).slice(0, 120)}`;
       } finally { cx.notify(); }
     });
+  }
+
+  // Copy the picture into the cache (from another machine through hc, byte for
+  // byte), read its size, and keep the last 30 copies.
+  loadImage(p, key, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const dir = `${appHome()}/${CACHE}`, name = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext(p.path)}`;
+        const r = await exec("sh", ["-c", `mkdir -p "$3" && cd "$3" && ls -1t | tail -n +30 | xargs rm -f;
+if [ -n "$1" ]; then hc exec --on "$1" cat "$2" > "$4" || { rm -f "$4"; exit 3; }; else cp "$2" "$4" || exit 3; fi
+[ -s "$4" ] || { rm -f "$4"; exit 3; }
+sips -g pixelWidth -g pixelHeight "$4" 2>/dev/null | awk '/pixelWidth/{w=$2}/pixelHeight/{h=$2}END{print w+0, h+0}'`,
+          "sh", p.on ?? "", p.path, dir, name], { timeout: 60000 });
+        if (this.key !== key) return;
+        if (r.code !== 0) { this.error = T().missing; return; }
+        const [w, h] = r.stdout.trim().split(" ").map(Number);
+        this.img = { rel: `${CACHE}/${name}`, abs: `${dir}/${name}`, w: w || 800, h: h || 600, fit: true };
+      } catch (err) {
+        if (this.key === key) this.error = `${T().unreadable}: ${String(err?.message ?? err).slice(0, 120)}`;
+      } finally { cx.notify(); }
+    });
+  }
+
+  imageBody(t) {
+    // Fit: as wide as the window at most (never enlarged); tall captures scroll down.
+    const g = this.img, room = Math.max(100, (this.bodyW ?? 900) - 32);
+    const k = g.fit ? Math.min(1, room / g.w) : 1;
+    return div().id("fv-img").flex_1().min_h(0).overflow_scroll().bg(t.surface ?? t.background)
+      .on_size_change((size, cx) => { if (size.width !== this.bodyW) { this.bodyW = size.width; cx.notify(); } })
+      .child(div().p(16).flex().justify_center().min_w(g.w * k + 32)
+        .child(image(g.rel).w(Math.round(g.w * k)).h(Math.round(g.h * k)).flex_none()));
   }
 
   async host(on) {
@@ -94,7 +132,8 @@ export default class FileView extends View {
     const p = props() ?? {};
     try {
       let path = p.path;
-      if (p.on) {
+      if (p.on && this.img) path = this.img.abs;
+      else if (p.on) {
         if (this.text === null) throw new Error(T().notRead);
         const dir = (await exec("mktemp", ["-d", "/tmp/file-view.XXXXXX"])).stdout.trim();
         path = `${dir}/${p.path.split("/").pop()}`;
@@ -125,6 +164,7 @@ export default class FileView extends View {
     const md = ext(p.path ?? "") in { md: 1, mdx: 1, markdown: 1 };
     let body;
     if (this.error) body = div().p(16).text_color(t.dim).child(this.error);
+    else if (this.img) body = this.imageBody(t);
     else if (!this.code) body = div().p(16).text_color(t.dim).child(T().loading);
     else if (md && this.rendered) body = div().id("fv-md").flex_1().min_h(0).overflow_y_scrollbar().px(22).py(14)
       .child(TextView.markdown(`fv-${this.key}`, this.text).selectable(true));
@@ -137,7 +177,9 @@ export default class FileView extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(dir))
         .when(Boolean(p.on), (el) => el.child(div().px(7).h(20).flex().items_center().rounded(5).bg(t.hover).text_size(11).text_color(t.muted).child(p.on)))
         .when(md && Boolean(this.code), (el) => el.child(this.button("fv-md-toggle", this.rendered ? T().source : T().preview, t, () => { this.rendered = !this.rendered; })))
-        .child(this.button("fv-zed", "Zed", t, () => this.openZed()))
+        .when(Boolean(this.img), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`${this.img.w}×${this.img.h}`))
+          .child(this.button("fv-fit", this.img.fit ? T().actual : T().fit, t, () => { this.img.fit = !this.img.fit; })))
+        .when(!this.img, (el) => el.child(this.button("fv-zed", "Zed", t, () => this.openZed())))
         .child(this.button("fv-open", p.on ? T().appCopy : T().app, t, () => this.openDefault()))
         .child(this.button("fv-close", "✕", t, () => this.close())))
       .child(body);
